@@ -25,6 +25,13 @@
   const els = {
     messages: $('messages'),
     input: $('input'),
+    attachBtn: $('attachBtn'),
+    attachMenu: $('attachMenu'),
+    filePickBtn: $('filePickBtn'),
+    cameraPickBtn: $('cameraPickBtn'),
+    fileInput: $('fileInput'),
+    cameraInput: $('cameraInput'),
+    attachmentPreview: $('attachmentPreview'),
     speechBtn: $('speechBtn'),
     sendBtn: $('sendBtn'),
     chatTitle: $('chatTitle'),
@@ -61,6 +68,7 @@
     recognition: null,
     speechBaseText: '',
     speechResultParts: [],
+    attachments: [],
   };
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -138,7 +146,11 @@
         title: c.title,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
-        messages: c.messages.map((m) => ({ role: m.role, content: m.content })),
+        messages: c.messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+          attachments: Array.isArray(m.attachments) ? m.attachments : undefined,
+        })),
       }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ convs, currentId: state.currentId }));
     } catch (e) {
@@ -341,7 +353,29 @@
       if (m.role === 'user') {
         const b = document.createElement('div');
         b.className = 'bubble';
-        b.textContent = m.content;
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          const attachments = document.createElement('div');
+          attachments.className = 'message-attachments';
+          m.attachments.forEach((attachment) => {
+            if (attachment.kind === 'image' && attachment.data) {
+              const img = document.createElement('img');
+              img.src = 'data:' + attachment.mediaType + ';base64,' + attachment.data;
+              img.alt = attachment.name || '첨부 이미지';
+              attachments.appendChild(img);
+            } else {
+              const file = document.createElement('span');
+              file.className = 'file-message';
+              file.textContent = '📄 ' + (attachment.name || '첨부 파일');
+              attachments.appendChild(file);
+            }
+          });
+          b.appendChild(attachments);
+        }
+        if (m.content) {
+          const text = document.createElement('div');
+          text.textContent = m.content;
+          b.appendChild(text);
+        }
         el.appendChild(b);
       } else {
         const body = document.createElement('div');
@@ -456,10 +490,134 @@
       els.sendBtn.classList.add('stop');
       els.sendBtn.setAttribute('aria-label', '정지');
     } else {
-      els.sendBtn.disabled = !els.input.value.trim();
+      els.sendBtn.disabled = !els.input.value.trim() && state.attachments.length === 0;
       els.sendBtn.classList.remove('stop');
       els.sendBtn.setAttribute('aria-label', '전송');
     }
+  }
+
+  function toggleAttachMenu() {
+    els.attachMenu.hidden = !els.attachMenu.hidden;
+  }
+
+  function closeAttachMenu() {
+    els.attachMenu.hidden = true;
+  }
+
+  function renderAttachmentPreview() {
+    els.attachmentPreview.innerHTML = '';
+    els.attachmentPreview.hidden = state.attachments.length === 0;
+    state.attachments.forEach((attachment, index) => {
+      const item = document.createElement('div');
+      item.className = 'attachment-item';
+      if (attachment.kind === 'image' && attachment.data) {
+        const img = document.createElement('img');
+        img.src = 'data:' + attachment.mediaType + ';base64,' + attachment.data;
+        img.alt = attachment.name;
+        item.appendChild(img);
+      } else {
+        const icon = document.createElement('span');
+        icon.textContent = '📄';
+        item.appendChild(icon);
+      }
+      const name = document.createElement('span');
+      name.className = 'attachment-name';
+      name.textContent = attachment.name;
+      item.appendChild(name);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'attachment-remove';
+      remove.setAttribute('aria-label', '첨부 제거');
+      remove.textContent = '×';
+      remove.addEventListener('click', () => {
+        state.attachments.splice(index, 1);
+        renderAttachmentPreview();
+        updateSendBtn();
+      });
+      item.appendChild(remove);
+      els.attachmentPreview.appendChild(item);
+    });
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function compressImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const maxSize = 1600;
+        const scale = Math.min(1, maxSize / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        const mediaType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            reject(new Error('이미지를 변환하지 못했습니다.'));
+            return;
+          }
+          resolve({ blob: blob, mediaType: mediaType });
+        }, mediaType, 0.82);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('이미지를 열지 못했습니다.'));
+      };
+      img.src = url;
+    });
+  }
+
+  async function addFiles(files) {
+    closeAttachMenu();
+    for (const file of Array.from(files || [])) {
+      if (file.size > 8 * 1024 * 1024) {
+        showError(file.name + '은(는) 8MB보다 커서 첨부할 수 없습니다.');
+        continue;
+      }
+      try {
+        if (file.type.startsWith('image/')) {
+          const converted = await compressImageFile(file);
+          const dataUrl = await fileToDataUrl(converted.blob);
+          state.attachments.push({
+            kind: 'image',
+            name: file.name || '카메라 사진.jpg',
+            mediaType: converted.mediaType,
+            data: dataUrl.split(',')[1],
+          });
+        } else if (file.type === 'application/pdf') {
+          const dataUrl = await fileToDataUrl(file);
+          state.attachments.push({
+            kind: 'document',
+            name: file.name,
+            mediaType: 'application/pdf',
+            data: dataUrl.split(',')[1],
+          });
+        } else {
+          const text = await file.text();
+          state.attachments.push({
+            kind: 'text',
+            name: file.name,
+            mediaType: file.type || 'text/plain',
+            text: text.slice(0, 100000),
+          });
+        }
+      } catch (err) {
+        showError((err && err.message) || file.name + '을(를) 첨부하지 못했습니다.');
+      }
+    }
+    renderAttachmentPreview();
+    updateSendBtn();
   }
 
   function updateSpeechBtn() {
@@ -614,6 +772,32 @@
     }
   });
 
+  els.attachBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAttachMenu();
+  });
+  els.filePickBtn.addEventListener('click', () => {
+    closeAttachMenu();
+    els.fileInput.click();
+  });
+  els.cameraPickBtn.addEventListener('click', () => {
+    closeAttachMenu();
+    els.cameraInput.click();
+  });
+  els.fileInput.addEventListener('change', () => {
+    addFiles(els.fileInput.files);
+    els.fileInput.value = '';
+  });
+  els.cameraInput.addEventListener('change', () => {
+    addFiles(els.cameraInput.files);
+    els.cameraInput.value = '';
+  });
+  document.addEventListener('click', (e) => {
+    if (!els.attachMenu.hidden && !els.attachMenu.contains(e.target) && e.target !== els.attachBtn) {
+      closeAttachMenu();
+    }
+  });
+
   // ---------- copy buttons (delegated) ----------
 
   function copyText(text) {
@@ -702,7 +886,7 @@
       text = els.input.value;
     }
     text = (text || '').trim();
-    if (!text || state.streaming) return;
+    if ((!text && state.attachments.length === 0) || state.streaming) return;
 
     if (!state.config.token) {
       openSettings();
@@ -715,15 +899,23 @@
       state.convs.unshift(conv);
       state.currentId = conv.id;
     }
-    if (!conv.title) conv.title = text.slice(0, 28) + (text.length > 28 ? '…' : '');
+    if (!conv.title) {
+      conv.title = (text || state.attachments.map((a) => a.name).join(', ')).slice(0, 28);
+    }
 
-    conv.messages.push({ role: 'user', content: text });
+    conv.messages.push({
+      role: 'user',
+      content: text,
+      attachments: state.attachments.map((attachment) => Object.assign({}, attachment)),
+    });
     const assistant = { role: 'assistant', content: '', thinking: '' };
     conv.messages.push(assistant);
     conv.updatedAt = Date.now();
     save();
 
     els.input.value = '';
+    state.attachments = [];
+    renderAttachmentPreview();
     autoGrow();
     state.stick = true;
     hideError();
@@ -733,7 +925,32 @@
 
     const history = conv.messages
       .slice(0, -1)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map((m) => {
+        if (m.role !== 'user' || !Array.isArray(m.attachments) || !m.attachments.length) {
+          return { role: m.role, content: m.content };
+        }
+        const content = [];
+        if (m.content) content.push({ type: 'text', text: m.content });
+        m.attachments.forEach((attachment) => {
+          if (attachment.kind === 'image') {
+            content.push({
+              type: 'image',
+              source: { type: 'base64', media_type: attachment.mediaType, data: attachment.data },
+            });
+          } else if (attachment.kind === 'document') {
+            content.push({
+              type: 'document',
+              source: { type: 'base64', media_type: 'application/pdf', data: attachment.data },
+            });
+          } else if (attachment.kind === 'text') {
+            content.push({
+              type: 'text',
+              text: '첨부 파일 [' + attachment.name + ']:\n' + (attachment.text || ''),
+            });
+          }
+        });
+        return { role: m.role, content: content };
+      });
 
     const endpoint = state.config.baseUrl.replace(/\/+$/, '') + '/v1/messages';
     const controller = new AbortController();

@@ -34,7 +34,7 @@
     </div>
 
     <footer class="composer">
-      <button id="attachBtn" class="icon-btn" type="button" aria-label="첨부 (준비 중)" disabled title="첨부는 준비 중입니다">＋</button>
+      <button id="attachBtn" class="icon-btn" type="button" aria-label="파일 첨부" title="파일 첨부">＋</button>
       <textarea id="input" rows="1" placeholder="메시지를 입력하세요…" enterkeyhint="send" autocomplete="off"></textarea>
       <button id="speechBtn" class="speech-btn" type="button" aria-label="음성 입력 시작" aria-pressed="false" title="음성 입력 시작">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-3.07A7 7 0 0 0 19 11z" fill="currentColor"/></svg>
@@ -43,6 +43,19 @@
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
       </button>
     </footer>
+    <div id="attachmentPreview" class="attachment-preview" hidden></div>
+    <div id="attachMenu" class="attach-menu" hidden>
+      <button id="filePickBtn" type="button" class="attach-option">
+        <span class="attach-option-icon">📄</span>
+        <span>파일 업로드</span>
+      </button>
+      <button id="cameraPickBtn" type="button" class="attach-option">
+        <span class="attach-option-icon">📷</span>
+        <span>카메라 촬영</span>
+      </button>
+    </div>
+    <input id="fileInput" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,image/*" hidden>
+    <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
   </div>
 
   <div id="drawerOverlay" class="drawer-overlay" hidden></div>

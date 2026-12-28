@@ -60,8 +60,7 @@
     stick: true,
     recognition: null,
     speechBaseText: '',
-    speechFinalText: '',
-    speechInterimText: '',
+    speechResultParts: [],
   };
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -478,7 +477,10 @@
   }
 
   function renderSpeechDraft(includeInterim) {
-    const transcript = state.speechFinalText + (includeInterim ? state.speechInterimText : '');
+    const transcript = state.speechResultParts
+      .filter((part) => includeInterim || part.isFinal)
+      .map((part) => part.text)
+      .join('');
     const base = state.speechBaseText;
     els.input.value = base && transcript
       ? base + (/\s$/.test(base) ? '' : ' ') + transcript
@@ -492,8 +494,7 @@
     if (!preserveInput) renderSpeechDraft(includeInterim);
     state.recognition = null;
     state.speechBaseText = '';
-    state.speechFinalText = '';
-    state.speechInterimText = '';
+    state.speechResultParts = [];
     updateSpeechBtn();
   }
 
@@ -521,25 +522,23 @@
       return;
     }
     recognition.lang = 'ko-KR';
-    recognition.continuous = true;
+    recognition.continuous = false;
     recognition.interimResults = true;
     state.recognition = recognition;
     state.speechBaseText = els.input.value;
-    state.speechFinalText = '';
-    state.speechInterimText = '';
+    state.speechResultParts = [];
     updateSpeechBtn();
 
     recognition.onresult = (event) => {
       if (state.recognition !== recognition) return;
-      let finalText = '';
-      let interimText = '';
       for (let i = 0; i < event.results.length; i++) {
         const result = event.results[i];
-        if (result.isFinal) finalText += result[0].transcript;
-        else interimText += result[0].transcript;
+        state.speechResultParts[i] = {
+          text: result[0].transcript || '',
+          isFinal: !!result.isFinal,
+        };
       }
-      state.speechFinalText = finalText;
-      state.speechInterimText = interimText;
+      state.speechResultParts.length = event.results.length;
       renderSpeechDraft(true);
     };
     recognition.onerror = (event) => {

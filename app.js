@@ -470,7 +470,7 @@
       : listening
         ? '음성 입력 중지'
         : '음성 입력 시작';
-    els.speechBtn.disabled = !SpeechRecognition || state.streaming;
+    els.speechBtn.disabled = state.streaming;
     els.speechBtn.classList.toggle('listening', listening);
     els.speechBtn.setAttribute('aria-label', label);
     els.speechBtn.setAttribute('aria-pressed', String(listening));
@@ -508,7 +508,11 @@
   }
 
   function startSpeechRecognition() {
-    if (!SpeechRecognition || state.streaming) return;
+    if (!SpeechRecognition) {
+      showError('이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge를 사용하거나 HTTPS로 접속해 주세요.');
+      return;
+    }
+    if (state.streaming) return;
     let recognition;
     try {
       recognition = new SpeechRecognition();

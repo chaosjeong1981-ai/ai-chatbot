@@ -325,6 +325,9 @@ details.thinking summary { cursor: pointer; user-select: none; }
 .speech-btn {
   width: 42px;
   height: 42px;
+  min-width: 42px;
+  padding: 0;
+  overflow: visible;
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--bg);
@@ -333,6 +336,12 @@ details.thinking summary { cursor: pointer; user-select: none; }
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
+}
+.speech-btn svg {
+  display: block;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 .speech-btn:active { background: var(--bg-elev); }
@@ -359,6 +368,18 @@ details.thinking summary { cursor: pointer; user-select: none; }
   font-family: inherit;
 }
 #input:focus { border-color: var(--accent); }
+
+@media (max-width: 420px) {
+  .composer #attachBtn {
+    display: none;
+  }
+  .composer {
+    gap: 5px;
+  }
+  #input {
+    min-width: 0;
+  }
+}
 
 .send-btn {
   width: 42px;

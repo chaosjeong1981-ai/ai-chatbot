@@ -33,6 +33,7 @@
     cameraVideo: $('cameraVideo'),
     cameraCanvas: $('cameraCanvas'),
     cameraStatus: $('cameraStatus'),
+    cameraTranslation: $('cameraTranslation'),
     cameraClose: $('cameraClose'),
     cameraCapture: $('cameraCapture'),
     cameraToggle: $('cameraToggle'),
@@ -664,6 +665,8 @@
       state.cameraStream = null;
     }
     els.cameraVideo.srcObject = null;
+    els.cameraTranslation.hidden = true;
+    els.cameraTranslation.textContent = '';
     els.cameraOverlay.hidden = true;
   }
 
@@ -698,6 +701,8 @@
           mediaType: 'image/jpeg',
           data: dataUrl.split(',')[1],
         }];
+        els.cameraTranslation.hidden = false;
+        els.cameraTranslation.textContent = '번역 중…';
         els.cameraStatus.textContent = '프레임 번역 중…';
         sendMessage('카메라 화면에 보이는 텍스트를 한국어로 번역해 주세요. 원문과 번역문을 간결하게 함께 보여주세요. 텍스트가 없으면 텍스트가 없다고 답하세요.');
       };
@@ -1101,6 +1106,9 @@
           raf = null;
           const bodyEl = els.messages.querySelector('.message.assistant:last-child .assistant-body');
           if (bodyEl) bodyEl.innerHTML = assistantHtml(assistant, true);
+          if (!els.cameraOverlay.hidden && els.cameraTranslation) {
+            if (assistant.content) els.cameraTranslation.textContent = assistant.content;
+          }
           scrollToBottom(false);
         });
       };
@@ -1133,6 +1141,7 @@
       renderAll();
       scrollToBottom(false);
       if (!els.cameraOverlay.hidden) {
+        if (assistant.content) els.cameraTranslation.textContent = assistant.content;
         els.cameraStatus.textContent = state.cameraInterval
           ? '실시간 번역 중…'
           : '카메라가 준비되었습니다.';

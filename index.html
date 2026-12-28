@@ -53,6 +53,60 @@
         <span class="attach-option-icon">📷</span>
         <span>카메라 번역</span>
       </button>
+      <button id="conversationPickBtn" type="button" class="attach-option">
+        <span class="attach-option-icon">🗣️</span>
+        <span>실시간 대화 번역</span>
+      </button>
+    </div>
+
+    <div id="conversationOverlay" class="conversation-overlay" hidden>
+      <div class="conversation-modal" role="dialog" aria-modal="true" aria-labelledby="conversationTitle">
+        <div class="conversation-head">
+          <h3 id="conversationTitle">실시간 대화 번역</h3>
+          <button id="conversationClose" type="button" class="conversation-close" aria-label="닫기">✕</button>
+        </div>
+        <div class="language-row">
+          <label>
+            <span>원문</span>
+            <select id="conversationSource">
+              <option value="ko-KR">한국어</option>
+              <option value="en-US">영어</option>
+              <option value="ja-JP">일본어</option>
+              <option value="zh-CN">중국어</option>
+              <option value="es-ES">스페인어</option>
+              <option value="fr-FR">프랑스어</option>
+              <option value="de-DE">독일어</option>
+            </select>
+          </label>
+          <button id="conversationSwap" type="button" class="language-swap" aria-label="언어 바꾸기">⇄</button>
+          <label>
+            <span>번역</span>
+            <select id="conversationTarget">
+              <option value="ko-KR">한국어</option>
+              <option value="en-US">영어</option>
+              <option value="ja-JP">일본어</option>
+              <option value="zh-CN">중국어</option>
+              <option value="es-ES">스페인어</option>
+              <option value="fr-FR">프랑스어</option>
+              <option value="de-DE">독일어</option>
+            </select>
+          </label>
+        </div>
+        <div id="conversationStatus" class="conversation-status">마이크를 시작할 준비가 되었습니다.</div>
+        <div class="conversation-result">
+          <div>
+            <span class="conversation-label">원문</span>
+            <div id="conversationSourceText" class="conversation-text">…</div>
+          </div>
+          <div>
+            <span class="conversation-label">번역</span>
+            <div id="conversationTargetText" class="conversation-text">…</div>
+          </div>
+        </div>
+        <div class="conversation-actions">
+          <button id="conversationToggle" type="button" class="btn btn-primary">듣기 시작</button>
+        </div>
+      </div>
     </div>
     <input id="fileInput" type="file" accept=".txt,.md,.csv,.json,.log,.pdf,image/*" hidden>
     <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>

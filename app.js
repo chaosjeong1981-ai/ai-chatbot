@@ -27,6 +27,16 @@
     attachMenu: $('attachMenu'),
     filePickBtn: $('filePickBtn'),
     cameraPickBtn: $('cameraPickBtn'),
+    conversationPickBtn: $('conversationPickBtn'),
+    conversationOverlay: $('conversationOverlay'),
+    conversationClose: $('conversationClose'),
+    conversationSource: $('conversationSource'),
+    conversationTarget: $('conversationTarget'),
+    conversationSwap: $('conversationSwap'),
+    conversationStatus: $('conversationStatus'),
+    conversationSourceText: $('conversationSourceText'),
+    conversationTargetText: $('conversationTargetText'),
+    conversationToggle: $('conversationToggle'),
     fileInput: $('fileInput'),
     cameraInput: $('cameraInput'),
     cameraOverlay: $('cameraOverlay'),
@@ -77,6 +87,9 @@
     attachments: [],
     cameraStream: null,
     cameraInterval: null,
+    conversationRecognition: null,
+    conversationShouldListen: false,
+    conversationBusy: false,
   };
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -880,6 +893,144 @@
     }
   });
 
+  function languageName(code) {
+    const names = {
+      'ko-KR': '한국어', 'en-US': '영어', 'ja-JP': '일본어',
+      'zh-CN': '중국어', 'es-ES': '스페인어',
+      'fr-FR': '프랑스어', 'de-DE': '독일어',
+    };
+    return names[code] || code;
+  }
+
+  function openConversationTranslation() {
+    closeAttachMenu();
+    els.conversationOverlay.hidden = false;
+    els.conversationSourceText.textContent = '…';
+    els.conversationTargetText.textContent = '…';
+  }
+
+  function stopConversationTranslation() {
+    state.conversationShouldListen = false;
+    const recognition = state.conversationRecognition;
+    state.conversationRecognition = null;
+    if (recognition) {
+      try { recognition.stop(); } catch (err) {}
+    }
+    els.conversationToggle.textContent = '듣기 시작';
+    els.conversationStatus.textContent = '마이크가 중지되었습니다.';
+  }
+
+  function closeConversationTranslation() {
+    stopConversationTranslation();
+    els.conversationOverlay.hidden = true;
+  }
+
+  async function translateConversationText(text) {
+    if (!text || state.conversationBusy) return;
+    const source = els.conversationSource.value;
+    const target = els.conversationTarget.value;
+    const prompt =
+      '다음 문장을 ' + languageName(source) + '에서 ' + languageName(target) +
+      '로 번역하세요. 번역문만 간결하게 답하세요.\n\n원문: ' + text;
+    state.conversationBusy = true;
+    els.conversationStatus.textContent = '번역 중…';
+    const assistant = { role: 'assistant', content: '', thinking: '' };
+    try {
+      const res = await fetch(
+        state.config.baseUrl.replace(/\/+$/, '') + '/v1/messages',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'anthropic-version': '2023-06-01',
+            'authorization': 'Bearer ' + state.config.token,
+          },
+          body: JSON.stringify({
+            model: state.config.model,
+            max_tokens: 1024,
+            stream: true,
+            system: '번역 전용 어시스턴트입니다. 번역문만 자연스럽게 답하고 설명을 붙이지 마세요.',
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        }
+      );
+      if (!res.ok) throw new Error('번역 요청 실패 (' + res.status + ')');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf = (buf + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          const raw = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          handleSse(raw, assistant, () => {
+            els.conversationTargetText.textContent = assistant.content;
+          });
+        }
+      }
+      els.conversationStatus.textContent = '계속 듣는 중…';
+    } catch (err) {
+      els.conversationStatus.textContent = (err && err.message) || '번역 중 오류가 발생했습니다.';
+    } finally {
+      state.conversationBusy = false;
+    }
+  }
+
+  function startConversationTranslation() {
+    if (!SpeechRecognition) {
+      showError('이 브라우저는 음성 인식을 지원하지 않습니다.');
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = els.conversationSource.value;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    state.conversationRecognition = recognition;
+    state.conversationShouldListen = true;
+    els.conversationToggle.textContent = '듣기 중지';
+    els.conversationStatus.textContent = '말씀해 주세요…';
+
+    recognition.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) {
+          const text = result[0].transcript.trim();
+          els.conversationSourceText.textContent = text;
+          els.conversationTargetText.textContent = '번역 중…';
+          translateConversationText(text);
+        } else {
+          interim += result[0].transcript;
+        }
+      }
+      if (interim) els.conversationSourceText.textContent = interim;
+    };
+    recognition.onerror = (event) => {
+      if (event.error !== 'aborted' && event.error !== 'no-speech') {
+        els.conversationStatus.textContent = '음성 인식 오류: ' + event.error;
+      }
+    };
+    recognition.onend = () => {
+      if (state.conversationShouldListen && state.conversationRecognition === recognition) {
+        try { recognition.start(); } catch (err) {}
+      }
+    };
+    try {
+      recognition.start();
+    } catch (err) {
+      stopConversationTranslation();
+      els.conversationStatus.textContent = '마이크를 시작하지 못했습니다.';
+    }
+  }
+
+  function toggleConversationTranslation() {
+    if (state.conversationShouldListen) stopConversationTranslation();
+    else startConversationTranslation();
+  }
+
   els.attachBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleAttachMenu();
@@ -900,6 +1051,23 @@
   els.cameraToggle.addEventListener('click', toggleLiveCameraTranslation);
   els.cameraOverlay.addEventListener('click', (e) => {
     if (e.target === els.cameraOverlay) closeCameraTranslation();
+  });
+  els.conversationPickBtn.addEventListener('click', openConversationTranslation);
+  els.conversationClose.addEventListener('click', closeConversationTranslation);
+  els.conversationToggle.addEventListener('click', toggleConversationTranslation);
+  els.conversationSwap.addEventListener('click', () => {
+    if (state.conversationShouldListen) stopConversationTranslation();
+    const source = els.conversationSource.value;
+    els.conversationSource.value = els.conversationTarget.value;
+    els.conversationTarget.value = source;
+    els.conversationSourceText.textContent = '…';
+    els.conversationTargetText.textContent = '…';
+  });
+  els.conversationSource.addEventListener('change', () => {
+    if (state.conversationShouldListen) stopConversationTranslation();
+  });
+  els.conversationOverlay.addEventListener('click', (e) => {
+    if (e.target === els.conversationOverlay) closeConversationTranslation();
   });
   document.addEventListener('click', (e) => {
     if (!els.attachMenu.hidden && !els.attachMenu.contains(e.target) && e.target !== els.attachBtn) {

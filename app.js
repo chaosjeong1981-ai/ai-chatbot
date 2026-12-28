@@ -157,6 +157,7 @@
         messages: c.messages.map((m) => ({
           role: m.role,
           content: m.content,
+          requestPrompt: m.requestPrompt,
           attachments: Array.isArray(m.attachments) ? m.attachments : undefined,
         })),
       }));
@@ -670,7 +671,7 @@
     els.cameraOverlay.hidden = true;
   }
 
-  function captureCameraFrame() {
+  function captureCameraFrame(closeAfterCapture) {
     if (!state.cameraStream || els.cameraVideo.readyState < 2) {
       els.cameraStatus.textContent = '카메라 영상을 기다리는 중…';
       return;
@@ -701,10 +702,15 @@
           mediaType: 'image/jpeg',
           data: dataUrl.split(',')[1],
         }];
-        els.cameraTranslation.hidden = false;
-        els.cameraTranslation.textContent = '번역 중…';
-        els.cameraStatus.textContent = '프레임 번역 중…';
-        sendMessage('카메라 화면에 보이는 텍스트를 한국어로 번역해 주세요. 원문과 번역문을 간결하게 함께 보여주세요. 텍스트가 없으면 텍스트가 없다고 답하세요.');
+        if (closeAfterCapture) {
+          closeCameraTranslation();
+          sendMessage('', '카메라 화면에 보이는 텍스트를 한국어로 번역해 주세요. 원문과 번역문을 간결하게 함께 보여주세요. 텍스트가 없으면 텍스트가 없다고 답하세요.');
+        } else {
+          els.cameraTranslation.hidden = false;
+          els.cameraTranslation.textContent = '번역 중…';
+          els.cameraStatus.textContent = '프레임 번역 중…';
+          sendMessage('', '카메라 화면에 보이는 텍스트를 한국어로 번역해 주세요. 원문과 번역문을 간결하게 함께 보여주세요. 텍스트가 없으면 텍스트가 없다고 답하세요.');
+        }
       };
       reader.readAsDataURL(blob);
     }, 'image/jpeg', 0.78);
@@ -890,7 +896,7 @@
     els.fileInput.value = '';
   });
   els.cameraClose.addEventListener('click', closeCameraTranslation);
-  els.cameraCapture.addEventListener('click', captureCameraFrame);
+  els.cameraCapture.addEventListener('click', () => captureCameraFrame(true));
   els.cameraToggle.addEventListener('click', toggleLiveCameraTranslation);
   els.cameraOverlay.addEventListener('click', (e) => {
     if (e.target === els.cameraOverlay) closeCameraTranslation();
@@ -983,7 +989,7 @@
     }
   }
 
-  async function sendMessage(text) {
+  async function sendMessage(text, hiddenPrompt) {
     if (state.recognition) {
       stopSpeechRecognition(true);
       text = els.input.value;
@@ -1009,6 +1015,7 @@
     conv.messages.push({
       role: 'user',
       content: text,
+      requestPrompt: hiddenPrompt || '',
       attachments: state.attachments.map((attachment) => Object.assign({}, attachment)),
     });
     const assistant = { role: 'assistant', content: '', thinking: '' };
@@ -1033,7 +1040,9 @@
           return { role: m.role, content: m.content };
         }
         const content = [];
-        if (m.content) content.push({ type: 'text', text: m.content });
+        if (m.requestPrompt || m.content) {
+          content.push({ type: 'text', text: m.requestPrompt || m.content });
+        }
         m.attachments.forEach((attachment) => {
           if (attachment.kind === 'image') {
             content.push({

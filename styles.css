@@ -322,6 +322,27 @@ details.thinking summary { cursor: pointer; user-select: none; }
   flex-shrink: 0;
 }
 
+.speech-btn {
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.speech-btn:active { background: var(--bg-elev); }
+.speech-btn:disabled { opacity: 0.35; cursor: default; }
+.speech-btn.listening {
+  border-color: var(--error-text);
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
 #input {
   flex: 1;
   resize: none;

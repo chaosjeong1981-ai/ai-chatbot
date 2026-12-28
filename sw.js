@@ -1,6 +1,6 @@
 // App-shell service worker. API requests (cross-origin) are never intercepted.
 // Bump CACHE when deploying changes to force a fresh shell.
-const CACHE = 'mobile-chat-pwa-v1';
+const CACHE = 'mobile-chat-pwa-v2';
 const ASSETS = [
   './',
   './index.html',

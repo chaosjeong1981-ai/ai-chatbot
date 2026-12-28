@@ -25,6 +25,7 @@
   const els = {
     messages: $('messages'),
     input: $('input'),
+    speechBtn: $('speechBtn'),
     sendBtn: $('sendBtn'),
     chatTitle: $('chatTitle'),
     modelName: $('modelName'),
@@ -57,7 +58,12 @@
     controller: null,
     config: Object.assign({}, DEFAULT_CONFIG),
     stick: true,
+    recognition: null,
+    speechBaseText: '',
+    speechFinalText: '',
+    speechInterimText: '',
   };
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   // ---------- utils ----------
 
@@ -457,9 +463,111 @@
     }
   }
 
+  function updateSpeechBtn() {
+    const listening = !!state.recognition;
+    const label = !SpeechRecognition
+      ? '이 브라우저는 음성 인식을 지원하지 않습니다'
+      : listening
+        ? '음성 입력 중지'
+        : '음성 입력 시작';
+    els.speechBtn.disabled = !SpeechRecognition || state.streaming;
+    els.speechBtn.classList.toggle('listening', listening);
+    els.speechBtn.setAttribute('aria-label', label);
+    els.speechBtn.setAttribute('aria-pressed', String(listening));
+    els.speechBtn.title = label;
+  }
+
+  function renderSpeechDraft(includeInterim) {
+    const transcript = state.speechFinalText + (includeInterim ? state.speechInterimText : '');
+    const base = state.speechBaseText;
+    els.input.value = base && transcript
+      ? base + (/\s$/.test(base) ? '' : ' ') + transcript
+      : base + transcript;
+    autoGrow();
+    updateSendBtn();
+  }
+
+  function finishSpeechRecognition(recognition, includeInterim, preserveInput) {
+    if (state.recognition !== recognition) return;
+    if (!preserveInput) renderSpeechDraft(includeInterim);
+    state.recognition = null;
+    state.speechBaseText = '';
+    state.speechFinalText = '';
+    state.speechInterimText = '';
+    updateSpeechBtn();
+  }
+
+  function speechErrorMessage(code) {
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      return '마이크 권한이 필요합니다. 브라우저 설정에서 마이크 접근을 허용해 주세요.';
+    }
+    if (code === 'audio-capture') return '사용할 수 있는 마이크를 찾지 못했습니다.';
+    if (code === 'network') return '음성 인식 네트워크 연결에 실패했습니다.';
+    if (code === 'no-speech') return '음성이 감지되지 않았습니다. 다시 시도해 주세요.';
+    return '음성 인식 중 오류가 발생했습니다.';
+  }
+
+  function startSpeechRecognition() {
+    if (!SpeechRecognition || state.streaming) return;
+    let recognition;
+    try {
+      recognition = new SpeechRecognition();
+    } catch (err) {
+      showError((err && err.message) || '음성 인식을 시작하지 못했습니다.');
+      return;
+    }
+    recognition.lang = 'ko-KR';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    state.recognition = recognition;
+    state.speechBaseText = els.input.value;
+    state.speechFinalText = '';
+    state.speechInterimText = '';
+    updateSpeechBtn();
+
+    recognition.onresult = (event) => {
+      if (state.recognition !== recognition) return;
+      let finalText = '';
+      let interimText = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) finalText += result[0].transcript;
+        else interimText += result[0].transcript;
+      }
+      state.speechFinalText = finalText;
+      state.speechInterimText = interimText;
+      renderSpeechDraft(true);
+    };
+    recognition.onerror = (event) => {
+      if (state.recognition !== recognition) return;
+      finishSpeechRecognition(recognition, false);
+      if (event.error !== 'aborted') showError(speechErrorMessage(event.error));
+    };
+    recognition.onend = () => finishSpeechRecognition(recognition, false);
+
+    try {
+      recognition.start();
+    } catch (err) {
+      finishSpeechRecognition(recognition, false);
+      showError((err && err.message) || '음성 인식을 시작하지 못했습니다.');
+    }
+  }
+
+  function stopSpeechRecognition(preserveInput) {
+    const recognition = state.recognition;
+    if (!recognition) return;
+    finishSpeechRecognition(recognition, false, preserveInput);
+    try {
+      recognition.stop();
+    } catch (err) {
+      showError('음성 인식을 중지하지 못했습니다. 다시 시도해 주세요.');
+    }
+  }
+
   function setStreaming(on) {
     state.streaming = on;
     updateSendBtn();
+    updateSpeechBtn();
   }
 
   function showError(msg) {
@@ -474,8 +582,18 @@
   els.errorClose.addEventListener('click', hideError);
 
   els.input.addEventListener('input', () => {
+    if (state.recognition) {
+      const editedValue = els.input.value;
+      stopSpeechRecognition(true);
+      els.input.value = editedValue;
+    }
     autoGrow();
     updateSendBtn();
+  });
+
+  els.speechBtn.addEventListener('click', () => {
+    if (state.recognition) stopSpeechRecognition();
+    else startSpeechRecognition();
   });
 
   els.input.addEventListener('keydown', (e) => {
@@ -576,6 +694,10 @@
   }
 
   async function sendMessage(text) {
+    if (state.recognition) {
+      stopSpeechRecognition(true);
+      text = els.input.value;
+    }
     text = (text || '').trim();
     if (!text || state.streaming) return;
 
@@ -766,6 +888,7 @@
     load();
     renderAll();
     updateSendBtn();
+    updateSpeechBtn();
     scrollToBottom(true);
     if (!state.config.token) openSettings();
   }

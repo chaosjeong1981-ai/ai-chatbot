@@ -29,6 +29,13 @@
     cameraPickBtn: $('cameraPickBtn'),
     fileInput: $('fileInput'),
     cameraInput: $('cameraInput'),
+    cameraOverlay: $('cameraOverlay'),
+    cameraVideo: $('cameraVideo'),
+    cameraCanvas: $('cameraCanvas'),
+    cameraStatus: $('cameraStatus'),
+    cameraClose: $('cameraClose'),
+    cameraCapture: $('cameraCapture'),
+    cameraToggle: $('cameraToggle'),
     attachmentPreview: $('attachmentPreview'),
     speechBtn: $('speechBtn'),
     sendBtn: $('sendBtn'),
@@ -67,6 +74,8 @@
     speechBaseText: '',
     speechResultParts: [],
     attachments: [],
+    cameraStream: null,
+    cameraInterval: null,
   };
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -618,6 +627,96 @@
     updateSendBtn();
   }
 
+  async function openCameraTranslation() {
+    closeAttachMenu();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showError('이 브라우저는 실시간 카메라를 지원하지 않습니다. HTTPS로 접속하거나 Chrome 또는 Edge를 사용해 주세요.');
+      return;
+    }
+    els.cameraOverlay.hidden = false;
+    els.cameraStatus.textContent = '카메라 권한을 확인하는 중…';
+    try {
+      state.cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      els.cameraVideo.srcObject = state.cameraStream;
+      await els.cameraVideo.play();
+      els.cameraStatus.textContent = '카메라가 준비되었습니다.';
+    } catch (err) {
+      els.cameraStatus.textContent = '카메라를 사용할 수 없습니다.';
+      showError((err && err.message) || '카메라 권한이 필요합니다.');
+    }
+  }
+
+  function stopLiveCameraTranslation() {
+    if (state.cameraInterval) {
+      clearInterval(state.cameraInterval);
+      state.cameraInterval = null;
+    }
+    els.cameraToggle.textContent = '실시간 번역 시작';
+  }
+
+  function closeCameraTranslation() {
+    stopLiveCameraTranslation();
+    if (state.cameraStream) {
+      state.cameraStream.getTracks().forEach((track) => track.stop());
+      state.cameraStream = null;
+    }
+    els.cameraVideo.srcObject = null;
+    els.cameraOverlay.hidden = true;
+  }
+
+  function captureCameraFrame() {
+    if (!state.cameraStream || els.cameraVideo.readyState < 2) {
+      els.cameraStatus.textContent = '카메라 영상을 기다리는 중…';
+      return;
+    }
+    if (state.streaming) {
+      els.cameraStatus.textContent = '이전 번역이 끝나면 다음 프레임을 번역합니다.';
+      return;
+    }
+    const video = els.cameraVideo;
+    const canvas = els.cameraCanvas;
+    const maxSize = 960;
+    const scale = Math.min(1, maxSize / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        els.cameraStatus.textContent = '프레임을 캡처하지 못했습니다.';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        state.attachments = [{
+          kind: 'image',
+          name: '카메라 번역.jpg',
+          mediaType: 'image/jpeg',
+          data: dataUrl.split(',')[1],
+        }];
+        els.cameraStatus.textContent = '프레임 번역 중…';
+        sendMessage('카메라 화면에 보이는 텍스트를 한국어로 번역해 주세요. 원문과 번역문을 간결하게 함께 보여주세요. 텍스트가 없으면 텍스트가 없다고 답하세요.');
+      };
+      reader.readAsDataURL(blob);
+    }, 'image/jpeg', 0.78);
+  }
+
+  function toggleLiveCameraTranslation() {
+    if (state.cameraInterval) {
+      stopLiveCameraTranslation();
+      els.cameraStatus.textContent = '실시간 번역이 일시정지되었습니다.';
+      return;
+    }
+    els.cameraToggle.textContent = '실시간 번역 중지';
+    els.cameraStatus.textContent = '실시간 번역 중…';
+    captureCameraFrame();
+    state.cameraInterval = setInterval(captureCameraFrame, 5000);
+  }
+
   function updateSpeechBtn() {
     const listening = !!state.recognition;
     const label = !SpeechRecognition
@@ -779,16 +878,17 @@
     els.fileInput.click();
   });
   els.cameraPickBtn.addEventListener('click', () => {
-    closeAttachMenu();
-    els.cameraInput.click();
+    openCameraTranslation();
   });
   els.fileInput.addEventListener('change', () => {
     addFiles(els.fileInput.files);
     els.fileInput.value = '';
   });
-  els.cameraInput.addEventListener('change', () => {
-    addFiles(els.cameraInput.files);
-    els.cameraInput.value = '';
+  els.cameraClose.addEventListener('click', closeCameraTranslation);
+  els.cameraCapture.addEventListener('click', captureCameraFrame);
+  els.cameraToggle.addEventListener('click', toggleLiveCameraTranslation);
+  els.cameraOverlay.addEventListener('click', (e) => {
+    if (e.target === els.cameraOverlay) closeCameraTranslation();
   });
   document.addEventListener('click', (e) => {
     if (!els.attachMenu.hidden && !els.attachMenu.contains(e.target) && e.target !== els.attachBtn) {
@@ -1032,6 +1132,11 @@
       save();
       renderAll();
       scrollToBottom(false);
+      if (!els.cameraOverlay.hidden) {
+        els.cameraStatus.textContent = state.cameraInterval
+          ? '실시간 번역 중…'
+          : '카메라가 준비되었습니다.';
+      }
     }
   }
 
